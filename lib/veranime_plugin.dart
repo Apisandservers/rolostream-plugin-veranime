@@ -118,7 +118,7 @@ class VeranimePlugin {
     }
   }
 
-  // 2. DETALLE (Con filtro para evitar duplicados y limpiar títulos)
+  // 2. DETALLE
   Future<AnimeDetail> getAnime(String slug) async {
     final url = slug.startsWith('http') ? slug : '$_baseUrl/$slug';
     final res = await _dio.get<String>(url, options: Options(responseType: ResponseType.plain));
@@ -161,7 +161,7 @@ class VeranimePlugin {
     );
   }
 
-  // 3. SERVIDORES
+  // 3. SERVIDORES (Con nombres de host para que el proxy los reconozca)
   Future<List<VideoServer>> getServers(String slug, int numero) async {
     String epUrl = slug;
     if (!slug.startsWith('http')) {
@@ -184,10 +184,24 @@ class VeranimePlugin {
     final servers = <VideoServer>[];
     int index = 1;
     final iframes = doc.querySelectorAll('iframe');
+    
     for (final iframe in iframes) {
       final src = iframe.attributes['data-src'] ?? iframe.attributes['src'] ?? '';
       if (src.isNotEmpty) {
-        servers.add(VideoServer(nombre: 'Servidor $index', url: src));
+        String hostName = 'Servidor $index';
+        try {
+          final uri = Uri.parse(src);
+          final domain = uri.host.replaceAll('www.', '');
+          
+          if (domain.contains('doodstream')) hostName = 'doodstream';
+          else if (domain.contains('voe')) hostName = 'voe';
+          else if (domain.contains('mxdrop')) hostName = 'mixdrop';
+          else if (domain.contains('bysekoze')) hostName = 'byse';
+          else if (domain.contains('vidara')) hostName = 'vidara';
+          else hostName = domain;
+        } catch (_) {}
+        
+        servers.add(VideoServer(nombre: hostName, url: src));
         index++;
       }
     }
