@@ -171,7 +171,7 @@ class VeranimePlugin {
       for (final link in links) {
         final href = link.attributes['href'] ?? '';
         final text = link.text.toLowerCase();
-        if (href.contains('capitulo-$numero') || text.contains('capítulo $numero') || text.contains('capitulo $numero')) {
+        if (RegExp('capitulo-$numero(-|/|\$)').hasMatch(href) || RegExp('cap[ií]tulo $numero\\b').hasMatch(text)) {
           epUrl = href;
           break;
         }
@@ -182,30 +182,75 @@ class VeranimePlugin {
     final res = await _dio.get<String>(epUrl, options: Options(responseType: ResponseType.plain));
     final doc = html_parser.parse(res.data ?? '');
     final servers = <VideoServer>[];
-    int index = 1;
-    final iframes = doc.querySelectorAll('iframe');
-    
-    for (final iframe in iframes) {
-      final src = iframe.attributes['data-src'] ?? iframe.attributes['src'] ?? '';
-      if (src.isNotEmpty) {
-        String hostName = 'Servidor $index';
-        try {
-          final uri = Uri.parse(src);
-          final domain = uri.host.replaceAll('www.', '');
-          
-          if (domain.contains('doodstream')) hostName = 'doodstream';
-          else if (domain.contains('voe')) hostName = 'voe';
-          else if (domain.contains('mxdrop')) hostName = 'mixdrop';
-          else if (domain.contains('bysekoze')) hostName = 'byse';
-          else if (domain.contains('vidara')) hostName = 'vidara';
-          else hostName = domain;
-        } catch (_) {}
-        
-        servers.add(VideoServer(nombre: hostName, url: src));
-        index++;
+    final seen = <String>{};
+    void add(String url, String idioma) {
+      url = url.trim();
+      if (url.isEmpty || !url.startsWith('http') || !seen.add(url)) return;
+      final lang = _shortLang(idioma);
+      final name = _serverName(url);
+      servers.add(VideoServer(nombre: lang.isEmpty ? name : '$name ($lang)', url: url));
+    }
+
+    // Botones del selector: cada uno trae la URL del embed y el idioma.
+    for (final tab in doc.querySelectorAll('.servidor-tab[data-url]')) {
+      add(tab.attributes['data-url'] ?? '', tab.attributes['data-idioma'] ?? '');
+    }
+    // Respaldo si cambia el selector: los iframes (sin idioma).
+    if (servers.isEmpty) {
+      for (final iframe in doc.querySelectorAll('iframe')) {
+        add(iframe.attributes['data-src'] ?? iframe.attributes['src'] ?? '', '');
       }
     }
     return servers;
+  }
+
+  /// Nombre del servidor por el dominio del embed. Debe coincidir con los extractores del
+  /// proxy (la app quita lo que va entre paréntesis y lo pasa en minúsculas).
+  static const _domainNames = {
+    'zilla-networks': 'Zilla',
+    'uns.bio': 'UPNShare',
+    'upns': 'UPNShare',
+    'voe': 'Voe',
+    'byse': 'Byse',
+    'mp4upload': 'Mp4upload',
+    'yourupload': 'YourUpload',
+    'dood': 'Doodstream',
+    'ds2play': 'Doodstream',
+    'dsvplay': 'Doodstream',
+    'playmogo': 'Doodstream',
+    'mxdrop': 'Mixdrop',
+    'mixdro': 'Mixdrop',
+    'streamtape': 'Streamtape',
+    'filemoon': 'Filemoon',
+    'filelions': 'FileLions',
+    'vidhide': 'Streamwish',
+    'streamwish': 'Streamwish',
+    'swish': 'Streamwish',
+    'lulu': 'Lulustream',
+    'ok.ru': 'Okru',
+    'uqload': 'Uqload',
+    'vidmoly': 'Vidmoly',
+    'hexload': 'Hexload',
+    'savefiles': 'Savefiles',
+    'mega.nz': 'Mega',
+  };
+
+  static String _serverName(String url) {
+    final domain = (Uri.tryParse(url)?.host ?? '').toLowerCase().replaceFirst('www.', '');
+    for (final e in _domainNames.entries) {
+      if (domain.contains(e.key)) return e.value;
+    }
+    // Desconocido: el nombre del dominio sin TLD ("vidara.to" → "vidara").
+    final parts = domain.split('.');
+    return parts.length >= 2 ? parts[parts.length - 2] : (domain.isEmpty ? 'Servidor' : domain);
+  }
+
+  static String _shortLang(String idioma) {
+    final l = idioma.toLowerCase();
+    if (l.contains('latino')) return 'Latino';
+    if (l.contains('castellano') || l.contains('españa')) return 'Castellano';
+    if (l.contains('japon') || l.contains('sub')) return 'Sub';
+    return idioma.trim();
   }
 
   // 4. RECIENTES
